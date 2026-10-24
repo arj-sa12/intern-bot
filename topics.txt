@@ -1,0 +1,29 @@
+# One topic per line:  tag | search query
+# Tags help the writer pick the right facts from about_me.txt. Short, specific queries work best.
+# TOPICS_PER_RUN of these are searched per run, rotating, so every topic gets its turn.
+
+medical-imaging | optical coherence tomography segmentation deep learning
+medical-imaging | retinal OCT layer segmentation
+medical-imaging | OCT angiography deep learning
+medical-imaging | ophthalmic image analysis deep learning
+medical-imaging | surgical video instrument segmentation
+medical-imaging | segment anything model medical image segmentation
+computer-vision | label-efficient medical image segmentation
+computer-vision | video object segmentation tracking
+computational-imaging | computational imaging deep learning
+computational-imaging | deep learning microscopy image reconstruction
+computational-imaging | lensless imaging neural network
+optics-photonics | inverse design photonics machine learning
+optics-photonics | deep learning optical metrology
+optics-photonics | machine learning ultrafast laser optics
+optics-photonics | physics-informed neural network optics
+signal-electronics | deep learning signal processing sensors
+signal-electronics | embedded computer vision edge deployment
+computer-vision | remote sensing image segmentation deep learning
+computational-imaging | hyperspectral imaging deep learning
+signal-electronics | FPGA neural network accelerator
+solar-energy | solar irradiance forecasting machine learning
+solar-energy | rooftop photovoltaic detection satellite imagery
+solar-energy | photovoltaic module defect detection electroluminescence
+materials | machine learning spectroscopy materials characterization
+materials | machine learning semiconductor materials characterization
