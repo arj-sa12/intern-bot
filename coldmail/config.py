@@ -383,7 +383,7 @@ def load_config(env_path: Path | None = None) -> Config:
         send_delay_seconds=max(0, e.int("SEND_DELAY_SECONDS", 90)),
         save_sent_copy=e.bool("SAVE_SENT_COPY", True),
         smtp_host=e.str("SMTP_HOST", "smtp.iitd.ac.in"),
-        smtp_port=e.int("SMTP_PORT", 465 if smtp_security == "ssl" else 25),
+        smtp_port=e.int("SMTP_PORT", 465 if smtp_security == "ssl" else 587),
         smtp_security=smtp_security,
         smtp_username=e.str("SMTP_USERNAME") or e.str("IMAP_USERNAME"),
         smtp_password=e.str("SMTP_PASSWORD") or imap_password,
@@ -446,6 +446,9 @@ def validate(cfg: Config, *, need_llm: bool = True, need_mailbox: bool = True) -
             problems.append("IMAP_USERNAME is empty (or set DRY_RUN=true)")
         if not cfg.sender_email:
             problems.append("SENDER_EMAIL is empty (your IITD address, used in the From line)")
+    if cfg.smtp_port == 25 and "iitd.ac.in" in cfg.smtp_host:
+        problems.append("SMTP_PORT=25 no longer works at IITD (the Computer Services Centre closed it): "
+                        "use 587 with SMTP_SECURITY=starttls, or 465 with SMTP_SECURITY=ssl")
     if cfg.send_mode in ("send", "schedule") and not cfg.dry_run:
         mode = f"SEND_MODE={cfg.send_mode}"
         if not cfg.sender_email:
