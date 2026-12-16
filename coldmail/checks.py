@@ -42,9 +42,9 @@ def run_checks(cfg: Config) -> int:
     _line(True, "location priority", cfg.location_weights.describe())
 
     http = Http("coldmail-pipeline/check")
-    openai = cfg.llm_provider == "openai"
-    provider = "OpenAI" if openai else "Azure OpenAI"
-    has_creds = bool(cfg.openai_api_key) if openai else bool(cfg.azure_endpoint and cfg.azure_api_key)
+    provider = {"openai": "OpenAI", "bedrock": "Amazon Bedrock"}.get(cfg.llm_provider, "Azure OpenAI")
+    has_creds = {"openai": bool(cfg.openai_api_key), "bedrock": bool(cfg.bedrock_api_key)}.get(
+        cfg.llm_provider, bool(cfg.azure_endpoint and cfg.azure_api_key))
     main_name, fast_name = model_names(cfg)
     if has_creds and main_name:
         for label, name in ((provider, main_name), (f"{provider} (fast)", fast_name)):
@@ -58,7 +58,9 @@ def run_checks(cfg: Config) -> int:
             except LLMError as err:
                 all_ok &= _line(False, label, str(err))
     else:
-        missing = "OPENAI_API_KEY or OPENAI_MODEL" if openai else "AZURE_OPENAI_ENDPOINT, _API_KEY or _DEPLOYMENT"
+        missing = {"openai": "OPENAI_API_KEY or OPENAI_MODEL",
+                   "bedrock": "BEDROCK_API_KEY or BEDROCK_MODEL"}.get(
+                       cfg.llm_provider, "AZURE_OPENAI_ENDPOINT, _API_KEY or _DEPLOYMENT")
         all_ok &= _line(False, provider, f"{missing} missing (LLM_PROVIDER={cfg.llm_provider})")
 
     if cfg.send_mode == "schedule":

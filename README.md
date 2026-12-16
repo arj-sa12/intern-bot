@@ -24,10 +24,17 @@ a later search finds another of their papers.
 
 ## First-time setup
 
-1. Open `.env` and fill in at least:
-   - the LLM, either `LLM_PROVIDER=azure` with `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and
-     `AZURE_OPENAI_DEPLOYMENT`, or `LLM_PROVIDER=openai` with just `OPENAI_API_KEY` and `OPENAI_MODEL`
-     (no URL needed). Switch back and forth any time; both sets of settings can stay in the file.
+1. Copy the template (`cp .env.example .env`; `.env` is git-ignored because it holds your passwords and
+   keys), then fill in at least:
+   - the LLM, one of three:
+     - `LLM_PROVIDER=azure` with `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`
+     - `LLM_PROVIDER=openai` with just `OPENAI_API_KEY` and `OPENAI_MODEL` (no URL needed)
+     - **Amazon Bedrock**: fill in `BEDROCK_API_KEY` and nothing else. A key in the file is taken as a
+       decision, so it wins over `LLM_PROVIDER` and you do not have to change that line. `BEDROCK_MODEL`
+       defaults to `in.moonshotai.kimi-k3.1` and `BEDROCK_REGION` to `ap-south-1`; the endpoint is built
+       from the region, so there is no URL to paste. To go back to Azure or OpenAI, comment the key out.
+
+     Switch between all three any time; every set of settings can stay in the file.
    - `SENDER_EMAIL` (your IITD address) and `IMAP_USERNAME` (the one that worked in your login test)
    - Add GitHub or LinkedIn to `SIGNATURE` if you like.
 2. Recommended (both free): `OPENALEX_API_KEY` (the keyless OpenAlex budget is shared by the whole

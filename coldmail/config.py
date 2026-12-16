@@ -19,6 +19,9 @@ INSTITUTION_ID = re.compile(r"\bI\d{4,}\b")
 VALID_SOURCES = ("openalex", "arxiv", "europepmc", "crossref", "semanticscholar")
 VALID_SEARCH = ("duckduckgo", "brave", "tavily", "none")
 VALID_API_STYLES = ("auto", "deployments", "v1", "responses", "full_url", "inference")
+VALID_PROVIDERS = ("azure", "openai", "bedrock")
+BEDROCK_DEFAULT_MODEL = "in.moonshotai.kimi-k3.1"
+BEDROCK_DEFAULT_REGION = "ap-south-1"
 DIFFICULTY_ORDER = {"easy": 0, "medium": 1, "hard": 2}
 
 
@@ -122,6 +125,12 @@ class Config:
     openai_model_fast: str
     openai_base_url: str
     openai_api_style: str
+    # Amazon Bedrock, OpenAI-compatible endpoint (LLM_PROVIDER=bedrock, or just fill in BEDROCK_API_KEY)
+    bedrock_api_key: str
+    bedrock_model: str
+    bedrock_model_fast: str
+    bedrock_region: str
+    bedrock_base_url: str
     # Azure OpenAI (LLM_PROVIDER=azure)
     azure_endpoint: str
     azure_api_key: str
@@ -246,8 +255,11 @@ def load_config(env_path: Path | None = None) -> Config:
         raise ConfigError(f"AZURE_OPENAI_API_STYLE must be one of {', '.join(VALID_API_STYLES)}")
 
     provider = e.str("LLM_PROVIDER", "azure").lower()
-    if provider not in ("azure", "openai"):
-        raise ConfigError("LLM_PROVIDER must be azure or openai")
+    if provider not in VALID_PROVIDERS:
+        raise ConfigError(f"LLM_PROVIDER must be one of {', '.join(VALID_PROVIDERS)}")
+    bedrock_key = e.str("BEDROCK_API_KEY")
+    if bedrock_key:
+        provider = "bedrock"  # a Bedrock key in the env wins; comment BEDROCK_API_KEY out to go back
     openai_style = e.str("OPENAI_API_STYLE", "responses").lower()
     if openai_style not in ("responses", "chat"):
         raise ConfigError("OPENAI_API_STYLE must be responses or chat")
@@ -297,6 +309,11 @@ def load_config(env_path: Path | None = None) -> Config:
         openai_model_fast=e.str("OPENAI_MODEL_FAST"),
         openai_base_url=e.str("OPENAI_BASE_URL"),
         openai_api_style=openai_style,
+        bedrock_api_key=bedrock_key,
+        bedrock_model=e.str("BEDROCK_MODEL", BEDROCK_DEFAULT_MODEL),
+        bedrock_model_fast=e.str("BEDROCK_MODEL_FAST"),
+        bedrock_region=e.str("BEDROCK_REGION", BEDROCK_DEFAULT_REGION),
+        bedrock_base_url=e.str("BEDROCK_BASE_URL"),
         azure_endpoint=e.str("AZURE_OPENAI_ENDPOINT"),
         azure_api_key=e.str("AZURE_OPENAI_API_KEY"),
         azure_deployment=e.str("AZURE_OPENAI_DEPLOYMENT"),
@@ -390,7 +407,14 @@ def load_config(env_path: Path | None = None) -> Config:
 
 def validate(cfg: Config, *, need_llm: bool = True, need_mailbox: bool = True) -> list[str]:
     problems = []
-    if need_llm and cfg.llm_provider == "openai":
+    if need_llm and cfg.llm_provider == "bedrock":
+        if not cfg.bedrock_api_key:
+            problems.append("BEDROCK_API_KEY is empty (LLM_PROVIDER=bedrock)")
+        if not cfg.bedrock_model:
+            problems.append("BEDROCK_MODEL is empty (LLM_PROVIDER=bedrock)")
+        if cfg.bedrock_base_url and not cfg.bedrock_base_url.startswith("https://"):
+            problems.append("BEDROCK_BASE_URL should start with https://")
+    elif need_llm and cfg.llm_provider == "openai":
         if not cfg.openai_api_key:
             problems.append("OPENAI_API_KEY is empty (LLM_PROVIDER=openai)")
         if not cfg.openai_model:

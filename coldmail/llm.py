@@ -3,6 +3,9 @@
 LLM_PROVIDER=azure   accepts whatever URL Azure shows you: the bare resource URL, a .../openai/v1/... URL,
                      a Responses API URL (.../openai/v1/responses) or a full chat-completions URL
 LLM_PROVIDER=openai  needs only OPENAI_API_KEY and OPENAI_MODEL (api.openai.com is built in)
+LLM_PROVIDER=bedrock needs only BEDROCK_API_KEY and BEDROCK_MODEL, through Bedrock's OpenAI-compatible
+                     endpoint (bedrock-runtime.<BEDROCK_REGION>.amazonaws.com/openai/v1). Filling in
+                     BEDROCK_API_KEY is enough on its own: it wins over whatever LLM_PROVIDER says.
 
 Speaks both the Chat Completions and the Responses API, and works with chat and reasoning models:
 parameters a model rejects (temperature, JSON mode, reasoning effort, token-limit names) are detected
@@ -24,6 +27,8 @@ from .net import Http, NetworkError
 log = logging.getLogger("coldmail.llm")
 
 OPENAI_DEFAULT_BASE = "https://api.openai.com/v1"
+BEDROCK_BASE_TEMPLATE = "https://bedrock-runtime.{region}.amazonaws.com/openai/v1"
+BEARER_PROVIDERS = ("openai", "bedrock")  # Authorization: Bearer, model named in the body
 
 
 class LLMError(Exception):
@@ -75,7 +80,10 @@ def parse_json_object(text: str) -> dict | None:
 
 def model_names(cfg) -> tuple[str, str]:
     """(main model, fast model) for the configured provider; fast may be empty."""
-    if getattr(cfg, "llm_provider", "azure") == "openai":
+    provider = getattr(cfg, "llm_provider", "azure")
+    if provider == "bedrock":
+        return cfg.bedrock_model, cfg.bedrock_model_fast
+    if provider == "openai":
         return cfg.openai_model, cfg.openai_model_fast
     return cfg.azure_deployment, cfg.azure_deployment_fast
 
@@ -90,7 +98,16 @@ def make_clients(cfg, http: Http) -> tuple["ChatClient", "ChatClient"]:
 class ChatClient:
     def __init__(self, cfg, http: Http, model: str | None = None):
         self.provider = getattr(cfg, "llm_provider", "azure")
-        if self.provider == "openai":
+        if self.provider == "bedrock":
+            region = (getattr(cfg, "bedrock_region", "") or "ap-south-1").strip()
+            base = getattr(cfg, "bedrock_base_url", "") or BEDROCK_BASE_TEMPLATE.format(region=region)
+            self.endpoint = base.strip().rstrip("/")
+            self.api_key = cfg.bedrock_api_key.strip()
+            self.deployment = (model or cfg.bedrock_model).strip()
+            self.api_version = ""
+            self.style = "openai_chat"  # Bedrock speaks Chat Completions only, there is no /responses
+            self._auth = {"Authorization": f"Bearer {self.api_key}"}
+        elif self.provider == "openai":
             self.endpoint = (getattr(cfg, "openai_base_url", "") or OPENAI_DEFAULT_BASE).strip().rstrip("/")
             self.api_key = cfg.openai_api_key.strip()
             self.deployment = (model or cfg.openai_model).strip()
@@ -119,6 +136,8 @@ class ChatClient:
 
     @property
     def label(self) -> str:
+        if self.provider == "bedrock":
+            return f"Bedrock model '{self.deployment}'"
         if self.provider == "openai":
             return f"OpenAI model '{self.deployment}'"
         return f"Azure deployment '{self.deployment}'"
@@ -127,7 +146,9 @@ class ChatClient:
     @property
     def url(self) -> str:
         style = self.style
-        if self.provider == "openai":
+        if self.provider in BEARER_PROVIDERS:
+            if self.path.endswith(("/chat/completions", "/responses")):
+                return self.endpoint  # already a full URL
             return self.endpoint + ("/responses" if style == "responses" else "/chat/completions")
         if style == "responses":
             if "/openai/v1" in self.path or not self.path.endswith("/responses"):
@@ -147,7 +168,7 @@ class ChatClient:
         return f"{self.origin}/openai/deployments/{deployment}/chat/completions?api-version={self.api_version}"
 
     def _needs_model_field(self) -> bool:
-        return self.provider == "openai" or self.style in ("v1", "responses", "inference") or (
+        return self.provider in BEARER_PROVIDERS or self.style in ("v1", "responses", "inference") or (
             self.style == "full_url" and "/deployments/" not in self.endpoint)
 
     def _body(self, messages: list[dict], json_mode: bool, tokens: int, dropped: set[str], token_key: str) -> dict:
@@ -220,18 +241,18 @@ class ChatClient:
                     "text.format" in low or "json_object" in low):
                 self._dropped.add("text")
                 changed = True
-            if self.style in _CHAT_STYLES and any(h in low for h in _USE_RESPONSES_HINTS):
+            if self.provider != "bedrock" and self.style in _CHAT_STYLES and any(h in low for h in _USE_RESPONSES_HINTS):
                 self.style = "responses"  # this model only speaks the Responses API
                 changed = True
         return changed
 
     def _key_name(self) -> str:
-        return "OPENAI_API_KEY" if self.provider == "openai" else "AZURE_OPENAI_API_KEY"
+        return {"openai": "OPENAI_API_KEY", "bedrock": "BEDROCK_API_KEY"}.get(self.provider, "AZURE_OPENAI_API_KEY")
 
     # ---- calls -------------------------------------------------------------------------------------
     def chat(self, messages: list[dict], *, json_mode: bool = False, max_tokens: int | None = None) -> str:
         tokens = max_tokens or self.max_tokens
-        who = "OpenAI" if self.provider == "openai" else "Azure"
+        who = {"openai": "OpenAI", "bedrock": "Bedrock"}.get(self.provider, "Azure")
         for attempt in range(8):
             with self._lock:
                 dropped = set(self._dropped)
@@ -280,9 +301,18 @@ class ChatClient:
                     raise LLMError(f"blocked by the {who} content filter")
                 raise LLMConfigError(f"{who} rejected the request (400) at {where}: {message[:300]}")
             if status in (401, 403):
-                raise LLMConfigError(f"{who} refused the key (HTTP {status}) at {where}: check {self._key_name()}"
-                                     + ("" if self.provider == "openai" else " and that the key belongs to this endpoint's resource"))
+                extra = ""
+                if self.provider == "azure":
+                    extra = " and that the key belongs to this endpoint's resource"
+                elif self.provider == "bedrock":
+                    extra = f" and that it is a Bedrock API key for {self.origin.split('//')[-1]}"
+                raise LLMConfigError(f"{who} refused the key (HTTP {status}) at {where}: check {self._key_name()}{extra}")
             if status == 404:
+                if self.provider == "bedrock":
+                    raise LLMConfigError(
+                        f"Bedrock returned 404 for model '{self.deployment}' at {where}: check that BEDROCK_MODEL is a "
+                        "model id your account can invoke in this region (cross-region inference profiles look like "
+                        f"'in.moonshotai.kimi-k3.1') and that BEDROCK_REGION is right. Bedrock said: {message[:200]}")
                 if self.provider == "openai":
                     raise LLMConfigError(f"OpenAI returned 404 for model '{self.deployment}': check OPENAI_MODEL is a model "
                                          f"your account can use (platform.openai.com > Models). OpenAI said: {message[:200]}")
