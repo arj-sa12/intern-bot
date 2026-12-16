@@ -199,6 +199,29 @@ def mismatch(email: str, full_name: str) -> str:
     return ""
 
 
+# Words PDF text extraction glues onto the address that follows them ("Lewis and nslewis@caltech.edu" comes out as
+# "andnslewis@caltech.edu"), longest first.
+GLUED_WORDS = ("correspondence", "contact", "e-mail", "email", "mail", "and", "or", "to")
+
+
+def unglue(email: str, full_name: str) -> str:
+    """The address without a word glued onto its front, when what is left still carries the person's family name and
+    the word is not the start of one of their names (andrew.smith@ stays for Andrew Smith)."""
+    local, _, domain = email.partition("@")
+    low = ascii_fold(local).lower()
+    words = re.findall(r"[a-z][a-z'-]*", ascii_fold(full_name).lower())
+    lasts = [v for v in name_parts(full_name).last_variants if len(v) >= 3]
+    for glue in GLUED_WORDS:
+        rest = low[len(glue):]
+        # glued text runs straight on (mail.zhang@ is a real address, not "mail" + "zhang")
+        if not low.startswith(glue) or len(rest) < 3 or not rest[0].isalpha() or any(w.startswith(glue) for w in words):
+            continue
+        if any(v in re.sub(r"[^a-z]", "", rest) for v in lasts):
+            return f"{local[len(glue):]}@{domain}"
+        break
+    return email
+
+
 def acceptable(score: int, email: str, parts: NameParts) -> bool:
     if score >= ACCEPT_SCORE:
         return True

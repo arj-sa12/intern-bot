@@ -50,6 +50,7 @@ class ContactFinder:
         def consider(emails, source, url, bonus=0):
             nonlocal best
             for email in emails:
+                email = cx.unglue(email, pi.name)
                 if cx.mismatch(email, pi.name):
                     continue
                 if source == "homepage" and org_domains and not cx.same_org(email.partition("@")[2], org_domains):

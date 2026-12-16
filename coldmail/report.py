@@ -14,6 +14,7 @@ STATUS_TEXT = {
     "no_email": "no email found",
     "duplicate": "already mailed",
     "do_not_contact": "asks not to be contacted",
+    "not_professor": "not a professor (the programme needs one)",
     "writer_skipped": "no honest hook",
     "failed_checks": "failed style or fact checks",
     "mailbox_error": "mailbox error",
